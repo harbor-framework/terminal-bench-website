@@ -1,6 +1,7 @@
 "use client";
 
 import { parseAsStringLiteral, useQueryState } from "nuqs";
+import type { ReactNode } from "react";
 
 import { CONTRIBUTORS } from "@/app/(home)/contributors/data";
 import { ContributorsGrid } from "@/components/contributors-grid";
@@ -11,13 +12,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CONTRIBUTOR_GROUPS } from "@/lib/contributors";
+import {
+  CONTRIBUTOR_GROUPS_BY_VERSION,
+  type ContributorGroup,
+} from "@/lib/contributors";
 
-const RELEASE_VERSIONS = ["3.0", "2.0", "1.0"] as const;
+const RELEASE_VERSIONS = ["4.1", "4.0", "3.0", "2.0", "1.0"] as const;
 export type ContributorVersion = (typeof RELEASE_VERSIONS)[number];
+export const LATEST_CONTRIBUTOR_VERSION = RELEASE_VERSIONS[0];
 
-const parseContributorVersion =
-  parseAsStringLiteral(RELEASE_VERSIONS).withDefault("3.0");
+const parseContributorVersion = parseAsStringLiteral(
+  RELEASE_VERSIONS,
+).withDefault(LATEST_CONTRIBUTOR_VERSION);
 
 // The trigger renders as part of the subtitle sentence: same font, no box.
 const TRIGGER_CLASS =
@@ -84,6 +90,32 @@ const legacyAcknowledgements = (
   </div>
 );
 
+const CREDITS: Record<
+  ContributorVersion,
+  { groups: ContributorGroup[]; acknowledgements: ReactNode }
+> = {
+  "4.1": {
+    groups: CONTRIBUTOR_GROUPS_BY_VERSION["4.1"],
+    acknowledgements: currentAcknowledgements,
+  },
+  "4.0": {
+    groups: CONTRIBUTOR_GROUPS_BY_VERSION["4.0"],
+    acknowledgements: currentAcknowledgements,
+  },
+  "3.0": {
+    groups: CONTRIBUTOR_GROUPS_BY_VERSION["3.0"],
+    acknowledgements: currentAcknowledgements,
+  },
+  "2.0": {
+    groups: legacyContributorGroups,
+    acknowledgements: legacyAcknowledgements,
+  },
+  "1.0": {
+    groups: legacyContributorGroups,
+    acknowledgements: legacyAcknowledgements,
+  },
+};
+
 export function ContributorsView({
   version,
   onVersionChange,
@@ -91,7 +123,7 @@ export function ContributorsView({
   version: ContributorVersion;
   onVersionChange?: (next: ContributorVersion) => void;
 }) {
-  const isCurrent = version === "3.0";
+  const credits = CREDITS[version];
 
   return (
     <>
@@ -129,11 +161,9 @@ export function ContributorsView({
         </Select>
       </p>
 
-      <ContributorsGrid
-        groups={isCurrent ? CONTRIBUTOR_GROUPS : legacyContributorGroups}
-      />
+      <ContributorsGrid groups={credits.groups} />
 
-      {isCurrent ? currentAcknowledgements : legacyAcknowledgements}
+      {credits.acknowledgements}
     </>
   );
 }

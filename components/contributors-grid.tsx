@@ -1,7 +1,7 @@
 import {
-  CONTRIBUTOR_GROUPS,
   contributorHref,
   type Contributor,
+  type ContributorGroup,
 } from '@/lib/contributors';
 import { cn } from '@/lib/utils';
 
@@ -63,12 +63,10 @@ function RowPad({
 }
 
 type ContributorsGridProps = {
-  groups?: typeof CONTRIBUTOR_GROUPS;
+  groups: ContributorGroup[];
 };
 
-export function ContributorsGrid({
-  groups = CONTRIBUTOR_GROUPS,
-}: ContributorsGridProps) {
+export function ContributorsGrid({ groups }: ContributorsGridProps) {
   return (
     <div className="-mx-4 grid w-auto grid-cols-2 gap-px overflow-hidden rounded-none bg-border py-px sm:grid-cols-3 md:mx-0 md:w-full md:grid-cols-4 md:rounded-xl md:p-px">
       {groups.map((group) => {

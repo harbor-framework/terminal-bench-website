@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import {
   ContributorsBody,
   ContributorsView,
+  LATEST_CONTRIBUTOR_VERSION,
 } from "@/app/(home)/contributors/contributors-body";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +26,9 @@ export default function ContributorsPage() {
       )}
     >
       <h1>Contributors</h1>
-      <Suspense fallback={<ContributorsView version="3.0" />}>
+      <Suspense
+        fallback={<ContributorsView version={LATEST_CONTRIBUTOR_VERSION} />}
+      >
         <ContributorsBody />
       </Suspense>
     </article>
