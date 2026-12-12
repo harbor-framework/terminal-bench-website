@@ -1,16 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   chartRowLabel,
   type ChartRowLabel,
 } from "@/components/charts/chart-labels";
 import {
+  DEFAULT_PARETO_SCALE,
   PARETO_AXES,
   type ParetoAxisDef,
   type ParetoAxisId,
+  type ParetoScaleMode,
 } from "@/components/charts/pareto-axes";
+import {
+  placeParetoLabels,
+  type LayoutPoint,
+} from "@/components/charts/pareto-layout";
+import {
+  buildLinearTicks,
+  buildParetoXScale,
+} from "@/components/charts/pareto-scale";
 import {
   Tooltip,
   TooltipContent,
@@ -34,81 +44,17 @@ export type ParetoDatum = {
 };
 
 const MIN_WIDTH = 480;
-const HEIGHT = 580;
-// Matches the leaderboard table's text-sm.
-const LABEL_FONT = 14;
+const HEIGHT = 540;
 // Below MIN_WIDTH the whole chart scales down with the viewport; lay it out
 // on a shorter canvas there so the scaled result isn't disproportionately
 // tall on thin screens.
-const NARROW_HEIGHT = 460;
-const MARGIN = { top: 20, right: 28, bottom: 52, left: 84 };
+const NARROW_HEIGHT = 440;
+const MARGIN = { top: 24, right: 32, bottom: 54, left: 72 };
 /** Half-side length of plot markers (squares). */
-const DOT_HALF = 4;
-const FRONTIER_DOT_HALF = 5;
-
-function niceTicks(min: number, max: number, count: number): number[] {
-  if (!(max > min) || count < 2) return [min, max];
-  const span = max - min;
-  const step = span / (count - 1);
-  const raw = 10 ** Math.floor(Math.log10(step));
-  const err = step / raw;
-  const niceStep =
-    err >= 7.5 ? 10 * raw : err >= 3.5 ? 5 * raw : err >= 1.5 ? 2 * raw : raw;
-  const niceMin = Math.floor(min / niceStep) * niceStep;
-  const niceMax = Math.ceil(max / niceStep) * niceStep;
-  const ticks: number[] = [];
-  for (let v = niceMin; v <= niceMax + niceStep * 0.5; v += niceStep) {
-    ticks.push(Math.round(v * 1e6) / 1e6);
-  }
-  return ticks;
-}
-
-function dateTicks(min: number, max: number, count: number): number[] {
-  if (!(max > min) || count < 2) return [min, max];
-  const ticks: number[] = [];
-  for (let i = 0; i < count; i++) {
-    ticks.push(min + ((max - min) * i) / (count - 1));
-  }
-  return ticks;
-}
-
-function axisTicks(
-  axisId: ParetoAxisId,
-  values: number[],
-  padRatio: number,
-): number[] {
-  const minV = Math.min(...values);
-  const maxV = Math.max(...values);
-  const pad = (maxV - minV) * padRatio || Math.abs(maxV) * 0.05 || 1;
-
-  if (axisId === "release_date") {
-    const day = 24 * 60 * 60 * 1000;
-    return dateTicks(minV - day * 2, maxV + day * 2, 5);
-  }
-
-  if (axisId === "time") {
-    // Clean gridlines at multiples of 100 hours (values are seconds).
-    const hour = 3600;
-    const step =
-      [100, 200, 500, 1000].find((s) => (maxV * 1.05) / (s * hour) <= 6) ??
-      1000;
-    const hi = Math.ceil((maxV * 1.05) / (step * hour)) * step * hour;
-    const ticks: number[] = [];
-    for (let v = 0; v <= hi; v += step * hour) ticks.push(v);
-    return ticks;
-  }
-
-  let lo = minV - pad;
-  let hi = maxV + pad;
-  if (axisId === "accuracy") {
-    lo = Math.max(0, lo);
-    hi = Math.min(100, hi);
-  } else if (axisId === "cost" || axisId === "tokens") {
-    lo = Math.max(0, lo);
-  }
-
-  return niceTicks(lo, hi, 5);
-}
+const DOT_HALF = 3.5;
+const FRONTIER_DOT_HALF = 4.5;
+const AXIS_TICK_FONT = 12;
+const AXIS_TITLE_FONT = 12;
 
 function isBetterOrEqual(
   a: number,
@@ -201,13 +147,16 @@ type ParetoScatterChartProps = {
   data: ParetoDatum[];
   xAxisId: ParetoAxisId;
   yAxisId: ParetoAxisId;
+  scaleMode?: ParetoScaleMode;
   marks: ParetoMarks;
   className?: string;
 };
 
 type ActiveTip = {
   id: string;
-  label: string;
+  model: string;
+  subtitle: string;
+  onFrontier: boolean;
   yValue: string;
   ciValue: string | null;
   xValue: string;
@@ -215,11 +164,55 @@ type ActiveTip = {
   cy: number;
 };
 
+function Whisker({
+  cx,
+  yTop,
+  yBottom,
+  capHalf,
+  className,
+}: {
+  cx: number;
+  yTop: number;
+  yBottom: number;
+  capHalf: number;
+  className: string;
+}) {
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <line
+        x1={cx}
+        x2={cx}
+        y1={yTop}
+        y2={yBottom}
+        className={className}
+        strokeWidth={1}
+      />
+      <line
+        x1={cx - capHalf}
+        x2={cx + capHalf}
+        y1={yTop}
+        y2={yTop}
+        className={className}
+        strokeWidth={1}
+      />
+      <line
+        x1={cx - capHalf}
+        x2={cx + capHalf}
+        y1={yBottom}
+        y2={yBottom}
+        className={className}
+        strokeWidth={1}
+      />
+    </g>
+  );
+}
+
 export function ParetoScatterChart({
   benchmark,
   data,
   xAxisId,
   yAxisId,
+  scaleMode = DEFAULT_PARETO_SCALE,
   className,
   marks,
 }: ParetoScatterChartProps) {
@@ -251,7 +244,7 @@ export function ParetoScatterChart({
   const xAxis = PARETO_AXES[xAxisId];
   const yAxis = PARETO_AXES[yAxisId];
 
-  // Clear tip when axes change so we don't show stale content.
+  // Clear tip when axes or scale change so we don't show stale content.
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       setTipOpen(false);
@@ -259,9 +252,128 @@ export function ParetoScatterChart({
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [xAxisId, yAxisId]);
+  }, [xAxisId, yAxisId, scaleMode]);
 
-  if (data.length === 0) {
+  const plotW = Math.max(0, width - MARGIN.left - MARGIN.right);
+  const chartHeight = containerWidth < MIN_WIDTH ? NARROW_HEIGHT : HEIGHT;
+  const plotH = Math.max(0, chartHeight - MARGIN.top - MARGIN.bottom);
+
+  const layout = useMemo(() => {
+    if (data.length === 0) return null;
+
+    const xs = data.map((d) => d.x);
+    const ys = data.map((d) => d.y);
+    const xScaleSpec = buildParetoXScale(xAxisId, xs, plotW, scaleMode);
+    // Resolution rate always spans the full 0-100% scale.
+    const yTicks =
+      yAxisId === "accuracy"
+        ? [0, 20, 40, 60, 80, 100]
+        : buildLinearTicks(yAxisId, ys, 0.12);
+    const yMin = yTicks[0]!;
+    const yMax = yTicks[yTicks.length - 1]!;
+
+    const xScale = (value: number) => MARGIN.left + xScaleSpec.scale(value);
+    const yScale = (value: number) =>
+      MARGIN.top + (1 - (value - yMin) / (yMax - yMin || 1)) * plotH;
+
+    const frontier = data.filter((d) => d.onFrontier).sort((a, b) => a.x - b.x);
+    const nonFrontier = data.filter((d) => !d.onFrontier);
+    const frontierPolyline = frontier.map((d) => ({
+      x: xScale(d.x),
+      y: yScale(d.y),
+    }));
+
+    // Wash the unattained region up-left of the frontier (min-x, max-y charts).
+    const washPath =
+      frontier.length > 0 && xAxis.prefer === "min" && yAxis.prefer === "max"
+        ? [
+            `M ${MARGIN.left} ${MARGIN.top + plotH}`,
+            `L ${MARGIN.left} ${MARGIN.top}`,
+            `L ${MARGIN.left + plotW} ${MARGIN.top}`,
+            `L ${MARGIN.left + plotW} ${yScale(frontier[frontier.length - 1]!.y)}`,
+            ...[...frontier]
+              .reverse()
+              .map((d) => `L ${xScale(d.x)} ${yScale(d.y)}`),
+            `L ${xScale(frontier[0]!.x)} ${MARGIN.top + plotH}`,
+            "Z",
+          ].join(" ")
+        : null;
+
+    const frontierLine =
+      frontier.length > 1
+        ? frontier
+            .map(
+              (datum, index) =>
+                `${index === 0 ? "M" : "L"} ${xScale(datum.x)} ${yScale(datum.y)}`,
+            )
+            .join(" ")
+        : null;
+
+    const layoutPoints: LayoutPoint[] = data.map((datum) => {
+      const model = marks.model ? datum.label.model : "";
+      const agent = marks.agent && datum.label.agent ? datum.label.agent : "";
+      const reasoning =
+        marks.reasoning && datum.label.reasoning
+          ? `(${datum.label.reasoning})`
+          : "";
+      const ci = marks.whiskers ? datum.yCi : null;
+      return {
+        id: datum.id,
+        cx: xScale(datum.x),
+        cy: yScale(datum.y),
+        half: datum.onFrontier ? FRONTIER_DOT_HALF : DOT_HALF,
+        onFrontier: datum.onFrontier,
+        y: datum.y,
+        yCiTop: ci != null ? yScale(Math.min(yMax, datum.y + ci)) : null,
+        yCiBottom: ci != null ? yScale(Math.max(yMin, datum.y - ci)) : null,
+        model,
+        tail: [agent, reasoning].filter(Boolean).join(" "),
+        agent: datum.label.agent,
+        reasoning: datum.label.reasoning,
+      };
+    });
+
+    const labels = placeParetoLabels(
+      layoutPoints,
+      {
+        left: MARGIN.left,
+        right: MARGIN.left + plotW,
+        top: MARGIN.top,
+        bottom: MARGIN.top + plotH,
+      },
+      marks.line ? frontierPolyline : [],
+    );
+
+    return {
+      xScaleSpec,
+      xScale,
+      yTicks,
+      yMin,
+      yMax,
+      yScale,
+      frontier,
+      nonFrontier,
+      washPath,
+      frontierLine,
+      labels,
+    };
+  }, [
+    data,
+    marks.agent,
+    marks.line,
+    marks.model,
+    marks.reasoning,
+    marks.whiskers,
+    plotH,
+    plotW,
+    scaleMode,
+    xAxis.prefer,
+    xAxisId,
+    yAxis.prefer,
+    yAxisId,
+  ]);
+
+  if (!layout) {
     return (
       <p className="px-4 py-16 text-center text-sm text-muted-foreground">
         No Pareto data to chart.
@@ -269,97 +381,58 @@ export function ParetoScatterChart({
     );
   }
 
-  const plotW = Math.max(0, width - MARGIN.left - MARGIN.right);
-  const chartHeight = containerWidth < MIN_WIDTH ? NARROW_HEIGHT : HEIGHT;
-  const plotH = Math.max(0, chartHeight - MARGIN.top - MARGIN.bottom);
+  const {
+    xScaleSpec,
+    xScale,
+    yTicks,
+    yMin,
+    yMax,
+    yScale,
+    frontier,
+    nonFrontier,
+    washPath,
+    frontierLine,
+    labels,
+  } = layout;
 
-  const xs = data.map((d) => d.x);
-  const ys = data.map((d) => d.y);
-  const xTicks = axisTicks(xAxisId, xs, 0.08);
-  // Resolution rate always spans the full 0-100% scale.
-  const yTicks =
-    yAxisId === "accuracy"
-      ? [0, 20, 40, 60, 80, 100]
-      : axisTicks(yAxisId, ys, 0.12);
-  const xMin = xTicks[0]!;
-  const xMax = xTicks[xTicks.length - 1]!;
-  const yMin = yTicks[0]!;
-  const yMax = yTicks[yTicks.length - 1]!;
+  const baseXLabel = xAxis.axisLabel ?? xAxis.label;
+  const xAxisTitle =
+    xScaleSpec.mode === "log" ? `${baseXLabel} (log scale)` : baseXLabel;
+  const formatXDetail = xAxis.formatDetail ?? xAxis.format;
+  const formatYDetail = yAxis.formatDetail ?? yAxis.format;
 
-  const xScale = (value: number) =>
-    MARGIN.left + ((value - xMin) / (xMax - xMin || 1)) * plotW;
-  const yScale = (value: number) =>
-    MARGIN.top + (1 - (value - yMin) / (yMax - yMin || 1)) * plotH;
+  const topFrontier = frontier[frontier.length - 1] ?? null;
+  const activeDatum =
+    tipOpen && active ? data.find((d) => d.id === active.id) ?? null : null;
+  const hasActive = activeDatum != null;
 
-  const frontier = data.filter((d) => d.onFrontier).sort((a, b) => a.x - b.x);
-  // Wash the unattained region up-left of the frontier (min-x, max-y charts).
-  const washPath =
-    frontier.length > 0 && xAxis.prefer === "min" && yAxis.prefer === "max"
-      ? [
-          `M ${MARGIN.left} ${MARGIN.top + plotH}`,
-          `L ${MARGIN.left} ${MARGIN.top}`,
-          `L ${MARGIN.left + plotW} ${MARGIN.top}`,
-          `L ${MARGIN.left + plotW} ${yScale(frontier[frontier.length - 1]!.y)}`,
-          ...[...frontier]
-            .reverse()
-            .map((d) => `L ${xScale(d.x)} ${yScale(d.y)}`),
-          `L ${xScale(frontier[0]!.x)} ${MARGIN.top + plotH}`,
-          "Z",
-        ].join(" ")
-      : null;
-
-  const labelParts = (datum: ParetoDatum) => {
-    const model = marks.model ? datum.label.model : "";
-    const agent = marks.agent && datum.label.agent ? datum.label.agent : "";
-    const reasoning =
-      marks.reasoning && datum.label.reasoning
-        ? `(${datum.label.reasoning})`
-        : "";
-    return { model, tail: [agent, reasoning].filter(Boolean).join(" ") };
+  const buildTip = (
+    datum: ParetoDatum,
+    cx: number,
+    cy: number,
+  ): ActiveTip => {
+    const subtitleParts = [
+      datum.label.agent,
+      datum.label.reasoning && datum.label.reasoning !== "none"
+        ? datum.label.reasoning
+        : "",
+    ].filter(Boolean);
+    return {
+      id: datum.id,
+      model: datum.label.model,
+      subtitle: subtitleParts.join(" · "),
+      onFrontier: datum.onFrontier,
+      yValue: formatYDetail(datum.y),
+      ciValue: datum.yCi != null ? `\u00b1${datum.yCi.toFixed(1)}%` : null,
+      xValue: formatXDetail(datum.x),
+      cx,
+      cy,
+    };
   };
 
-  // Hide non-frontier labels that would overlap an already-visible label;
-  // frontier labels always render.
-  const hiddenLabelIds = new Set<string>();
-  {
-    const boxes = data.map((datum) => {
-      const cx = xScale(datum.x);
-      const cy = yScale(datum.y);
-      const half = datum.onFrontier ? FRONTIER_DOT_HALF : DOT_HALF;
-      const parts = labelParts(datum);
-      const text = [parts.model, parts.tail].filter(Boolean).join(" ");
-      const width = text.length * LABEL_FONT * 0.62;
-      const labelLeft = cx > MARGIN.left + plotW - 200;
-      const x1 = labelLeft ? cx - half - 7 - width : cx + half + 7;
-      return {
-        id: datum.id,
-        onFrontier: datum.onFrontier,
-        x1,
-        x2: x1 + width,
-        y1: cy - LABEL_FONT * 0.55,
-        y2: cy + LABEL_FONT * 0.55,
-      };
-    });
-    const kept = boxes.filter((box) => box.onFrontier);
-    for (const box of boxes) {
-      if (box.onFrontier) continue;
-      const overlaps = kept.some(
-        (k) => box.x1 < k.x2 && k.x1 < box.x2 && box.y1 < k.y2 && k.y1 < box.y2,
-      );
-      if (overlaps) hiddenLabelIds.add(box.id);
-      else kept.push(box);
-    }
-  }
-
-  const frontierLine =
-    frontier.length > 1
-      ? frontier
-          .map(
-            (datum, index) =>
-              `${index === 0 ? "M" : "L"} ${xScale(datum.x)} ${yScale(datum.y)}`,
-          )
-          .join(" ")
-      : null;
+  // Render non-frontier hit targets first so frontier points always win
+  // pointer selection when two markers sit close together.
+  const hitOrder = [...nonFrontier, ...frontier];
 
   return (
     <div className={className}>
@@ -378,20 +451,28 @@ export function ParetoScatterChart({
           width={width}
           height={chartHeight}
           role="img"
-          aria-label={`Pareto scatter of ${yAxis.label} versus ${xAxis.label}`}
+          aria-label={`Pareto scatter of ${yAxis.label} versus ${xAxisTitle}`}
           className="block h-auto max-w-full"
         >
-          {xTicks.slice(1, -1).map((tick) => (
-            <line
-              key={`x-grid-${tick}`}
-              x1={xScale(tick)}
-              y1={MARGIN.top}
-              x2={xScale(tick)}
-              y2={MARGIN.top + plotH}
-              className="stroke-border"
-              strokeWidth={1}
-            />
-          ))}
+          {/* Major gridlines */}
+          {xScaleSpec.ticks.map((tick) => {
+            const x = xScale(tick);
+            if (x <= MARGIN.left + 2 || x >= MARGIN.left + plotW - 2) {
+              return null;
+            }
+            return (
+              <line
+                key={`x-grid-${tick}`}
+                x1={x}
+                y1={MARGIN.top}
+                x2={x}
+                y2={MARGIN.top + plotH}
+                className="stroke-border/80"
+                strokeDasharray="2 4"
+                strokeWidth={1}
+              />
+            );
+          })}
           {yTicks.slice(1, -1).map((tick) => (
             <line
               key={`y-grid-${tick}`}
@@ -399,17 +480,67 @@ export function ParetoScatterChart({
               y1={yScale(tick)}
               x2={MARGIN.left + plotW}
               y2={yScale(tick)}
-              className="stroke-border"
+              className="stroke-border/80"
+              strokeDasharray="2 4"
               strokeWidth={1}
             />
           ))}
 
+          {/* Top subtle plot boundary line (100% ceiling) */}
+          <line
+            x1={MARGIN.left}
+            y1={MARGIN.top}
+            x2={MARGIN.left + plotW}
+            y2={MARGIN.top}
+            className="stroke-border/50"
+            strokeWidth={1}
+          />
+
+          {/* Unattained region & Pareto frontier */}
+          {marks.shade && washPath ? (
+            <path d={washPath} className="fill-foreground/[0.035]" />
+          ) : null}
+          {marks.line && topFrontier && xAxis.prefer === "min" ? (
+            <>
+              <line
+                x1={xScale(topFrontier.x)}
+                y1={yScale(topFrontier.y)}
+                x2={MARGIN.left + plotW}
+                y2={yScale(topFrontier.y)}
+                className="stroke-foreground/25"
+                strokeDasharray="3 4"
+                strokeWidth={1}
+              />
+              {MARGIN.left + plotW - xScale(topFrontier.x) > 48 ? (
+                <text
+                  x={MARGIN.left + plotW - 2}
+                  y={yScale(topFrontier.y) - 6}
+                  textAnchor="end"
+                  className="fill-muted-foreground/70 font-normal"
+                  fontSize={11}
+                >
+                  {formatYDetail(topFrontier.y)}
+                </text>
+              ) : null}
+            </>
+          ) : null}
+          {marks.line && frontierLine ? (
+            <path
+              d={frontierLine}
+              fill="none"
+              className="stroke-foreground/80"
+              strokeWidth={1.75}
+              strokeLinejoin="round"
+            />
+          ) : null}
+
+          {/* Axes & ticks */}
           <line
             x1={MARGIN.left}
             y1={MARGIN.top + plotH}
             x2={MARGIN.left + plotW}
             y2={MARGIN.top + plotH}
-            className="stroke-muted-foreground/40"
+            className="stroke-muted-foreground/45"
             strokeWidth={1}
           />
           <line
@@ -417,123 +548,455 @@ export function ParetoScatterChart({
             y1={MARGIN.top}
             x2={MARGIN.left}
             y2={MARGIN.top + plotH}
-            className="stroke-muted-foreground/40"
+            className="stroke-muted-foreground/45"
             strokeWidth={1}
           />
 
-          {xTicks.map((tick) => (
-            <text
-              key={`x-label-${tick}`}
-              x={xScale(tick)}
-              y={MARGIN.top + plotH + 20}
-              textAnchor="middle"
-              className="fill-muted-foreground font-normal"
-              fontSize={14}
-            >
-              {xAxis.format(tick)}
-            </text>
-          ))}
-          {yTicks.map((tick) => (
-            <text
-              key={`y-label-${tick}`}
-              x={MARGIN.left - 12}
-              y={yScale(tick)}
-              textAnchor="end"
-              dominantBaseline="central"
-              className="fill-muted-foreground font-normal"
-              fontSize={14}
-            >
-              {yAxis.format(tick)}
-            </text>
-          ))}
+          {/* Minor logarithmic axis ticks */}
+          {xScaleSpec.minorTicks.map((tick) => {
+            const x = xScale(tick);
+            return (
+              <line
+                key={`x-minor-${tick}`}
+                x1={x}
+                y1={MARGIN.top + plotH}
+                x2={x}
+                y2={MARGIN.top + plotH + 3.5}
+                className="stroke-muted-foreground/35"
+                strokeWidth={1}
+              />
+            );
+          })}
 
+          {/* Major X ticks & labels */}
+          {xScaleSpec.ticks.map((tick) => {
+            const x = xScale(tick);
+            return (
+              <g key={`x-tick-${tick}`}>
+                <line
+                  x1={x}
+                  y1={MARGIN.top + plotH}
+                  x2={x}
+                  y2={MARGIN.top + plotH + 6}
+                  className="stroke-muted-foreground/55"
+                  strokeWidth={1}
+                />
+                <text
+                  x={x}
+                  y={MARGIN.top + plotH + 20}
+                  textAnchor="middle"
+                  className="fill-muted-foreground font-normal"
+                  fontSize={AXIS_TICK_FONT}
+                >
+                  {xAxis.format(tick)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Major Y ticks & labels */}
+          {yTicks.map((tick) => {
+            const y = yScale(tick);
+            return (
+              <g key={`y-tick-${tick}`}>
+                <line
+                  x1={MARGIN.left - 5}
+                  y1={y}
+                  x2={MARGIN.left}
+                  y2={y}
+                  className="stroke-muted-foreground/55"
+                  strokeWidth={1}
+                />
+                <text
+                  x={MARGIN.left - 10}
+                  y={y}
+                  textAnchor="end"
+                  dominantBaseline="central"
+                  className="fill-muted-foreground font-normal"
+                  fontSize={AXIS_TICK_FONT}
+                >
+                  {yAxis.format(tick)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Axis titles */}
           <text
             x={MARGIN.left + plotW / 2}
-            y={chartHeight - 12}
+            y={chartHeight - 10}
             textAnchor="middle"
             className="fill-muted-foreground font-normal"
-            fontSize={14}
+            fontSize={AXIS_TITLE_FONT}
           >
-            {xAxis.axisLabel ?? xAxis.label}
+            {xAxisTitle}
           </text>
           <g transform={`translate(16 ${MARGIN.top + plotH / 2}) rotate(-90)`}>
             <text
               textAnchor="middle"
               dominantBaseline="central"
               className="fill-muted-foreground font-normal"
-              fontSize={14}
+              fontSize={AXIS_TITLE_FONT}
             >
               {yAxis.label}
             </text>
           </g>
 
-          {marks.shade && washPath ? (
-            <path d={washPath} className="fill-foreground/[0.05]" />
-          ) : null}
-          {marks.line && frontierLine ? (
-            <path
-              d={frontierLine}
-              fill="none"
-              className="stroke-foreground/60"
-              strokeWidth={1}
-            />
-          ) : null}
+          {/* Non-frontier whiskers (subtle) */}
+          {marks.whiskers
+            ? nonFrontier.map((datum) => {
+                if (datum.yCi == null) return null;
+                return (
+                  <Whisker
+                    key={`w-${datum.id}`}
+                    cx={xScale(datum.x)}
+                    yTop={yScale(Math.min(yMax, datum.y + datum.yCi))}
+                    yBottom={yScale(Math.max(yMin, datum.y - datum.yCi))}
+                    capHalf={2.5}
+                    className={
+                      hasActive
+                        ? "stroke-muted-foreground/15"
+                        : "stroke-muted-foreground/22"
+                    }
+                  />
+                );
+              })
+            : null}
 
-          {data.map((datum) => {
+          {/* Non-frontier markers */}
+          {nonFrontier.map((datum) => {
             const cx = xScale(datum.x);
             const cy = yScale(datum.y);
-            const half = datum.onFrontier ? FRONTIER_DOT_HALF : DOT_HALF;
-            const size = half * 2;
-            const parts = labelParts(datum);
-            const modelText = parts.model;
-            const agentPart = parts.tail
-              ? `${parts.model ? " " : ""}${parts.tail}`
-              : "";
-            const whiskerClass = datum.onFrontier
-              ? "stroke-foreground/70"
-              : "stroke-muted-foreground/35";
-            // Labels sit directly to the right of the marker, flipping to the
-            // left only when the point is close to the right edge.
-            const labelLeft = cx > MARGIN.left + plotW - 200;
+            const size = DOT_HALF * 2;
+            const dimmed = hasActive && activeDatum?.id !== datum.id;
             return (
-              <g key={datum.id}>
-                {marks.whiskers && datum.yCi != null ? (
+              <rect
+                key={`dot-${datum.id}`}
+                x={cx - DOT_HALF}
+                y={cy - DOT_HALF}
+                width={size}
+                height={size}
+                className={
+                  dimmed
+                    ? "fill-muted-foreground/30 stroke-card"
+                    : "fill-muted-foreground/60 stroke-card"
+                }
+                strokeWidth={1}
+                style={{ pointerEvents: "none" }}
+              />
+            );
+          })}
+
+          {/* Frontier whiskers */}
+          {marks.whiskers
+            ? frontier.map((datum) => {
+                if (datum.yCi == null) return null;
+                return (
+                  <Whisker
+                    key={`w-${datum.id}`}
+                    cx={xScale(datum.x)}
+                    yTop={yScale(Math.min(yMax, datum.y + datum.yCi))}
+                    yBottom={yScale(Math.max(yMin, datum.y - datum.yCi))}
+                    capHalf={3.5}
+                    className={
+                      hasActive && activeDatum?.id !== datum.id
+                        ? "stroke-foreground/30"
+                        : "stroke-foreground/55"
+                    }
+                  />
+                );
+              })
+            : null}
+
+          {/* Frontier markers */}
+          {frontier.map((datum) => {
+            const cx = xScale(datum.x);
+            const cy = yScale(datum.y);
+            const size = FRONTIER_DOT_HALF * 2;
+            const dimmed = hasActive && activeDatum?.id !== datum.id;
+            return (
+              <rect
+                key={`dot-${datum.id}`}
+                x={cx - FRONTIER_DOT_HALF}
+                y={cy - FRONTIER_DOT_HALF}
+                width={size}
+                height={size}
+                className={
+                  dimmed
+                    ? "fill-foreground/60 stroke-card"
+                    : "fill-foreground stroke-card"
+                }
+                strokeWidth={1.5}
+                style={{ pointerEvents: "none" }}
+              />
+            );
+          })}
+
+          {/* Leader lines for offset labels */}
+          {data.map((datum) => {
+            const label = labels.get(datum.id);
+            if (!label?.leader) return null;
+            const dimmed = hasActive && activeDatum?.id !== datum.id;
+            return (
+              <line
+                key={`leader-${datum.id}`}
+                x1={label.leader.x1}
+                y1={label.leader.y1}
+                x2={label.leader.x2}
+                y2={label.leader.y2}
+                className={
+                  datum.onFrontier
+                    ? dimmed
+                      ? "stroke-foreground/20"
+                      : "stroke-foreground/40"
+                    : "stroke-muted-foreground/30"
+                }
+                strokeWidth={1}
+                style={{ pointerEvents: "none" }}
+              />
+            );
+          })}
+
+          {/* Non-frontier labels */}
+          {nonFrontier.map((datum) => {
+            const label = labels.get(datum.id);
+            if (!label) return null;
+            const isHovered = activeDatum?.id === datum.id;
+            const dimmed = hasActive && !isHovered;
+            const tailPart = label.tail
+              ? `${label.model ? " " : ""}${label.tail}`
+              : "";
+            return (
+              <text
+                key={`label-${datum.id}`}
+                x={label.x}
+                y={label.y}
+                dominantBaseline="central"
+                paintOrder="stroke"
+                strokeWidth={3.5}
+                strokeLinejoin="round"
+                className={
+                  isHovered
+                    ? "fill-foreground stroke-card font-medium"
+                    : dimmed
+                      ? "fill-muted-foreground/35 stroke-card font-normal"
+                      : "fill-muted-foreground/85 stroke-card font-normal"
+                }
+                fontSize={label.fontSize}
+                style={{ pointerEvents: "none" }}
+              >
+                <tspan>{label.model}</tspan>
+                {tailPart ? (
+                  <tspan className="fill-muted-foreground/55">{tailPart}</tspan>
+                ) : null}
+              </text>
+            );
+          })}
+
+          {/* Frontier labels (always on top of non-frontier labels) */}
+          {frontier.map((datum) => {
+            const label = labels.get(datum.id);
+            if (!label) return null;
+            const isHovered = activeDatum?.id === datum.id;
+            const dimmed = hasActive && !isHovered;
+            const tailPart = label.tail
+              ? `${label.model ? " " : ""}${label.tail}`
+              : "";
+            return (
+              <text
+                key={`label-${datum.id}`}
+                x={label.x}
+                y={label.y}
+                dominantBaseline="central"
+                paintOrder="stroke"
+                strokeWidth={4}
+                strokeLinejoin="round"
+                className={
+                  dimmed
+                    ? "fill-foreground/55 stroke-card font-medium"
+                    : "fill-foreground stroke-card font-medium"
+                }
+                fontSize={label.fontSize}
+                style={{ pointerEvents: "none" }}
+              >
+                <tspan>{label.model}</tspan>
+                {tailPart ? (
+                  <tspan
+                    className={
+                      dimmed
+                        ? "fill-muted-foreground/45 font-normal"
+                        : "fill-muted-foreground font-normal"
+                    }
+                  >
+                    {tailPart}
+                  </tspan>
+                ) : null}
+              </text>
+            );
+          })}
+
+          {/* Active hover/focus crosshair, axis callouts, and focus frame */}
+          {activeDatum
+            ? (() => {
+                const acx = xScale(activeDatum.x);
+                const acy = yScale(activeDatum.y);
+                const half = activeDatum.onFrontier
+                  ? FRONTIER_DOT_HALF
+                  : DOT_HALF;
+                const xCallout = xAxis.format(activeDatum.x);
+                const yCallout = formatYDetail(activeDatum.y);
+                const xPillW = Math.max(40, xCallout.length * 7.4 + 12);
+                const yPillW = Math.max(42, yCallout.length * 7.4 + 10);
+                const xPillCenter = Math.min(
+                  Math.max(acx, MARGIN.left + xPillW / 2),
+                  MARGIN.left + plotW - xPillW / 2,
+                );
+                const hasVisibleLabel = labels.has(activeDatum.id);
+                const hoverText = activeDatum.label.model;
+                const hoverLabelW = hoverText.length * 12 * 0.63;
+                const hoverLeft =
+                  acx + half + 10 + hoverLabelW <= MARGIN.left + plotW - 4
+                    ? acx + half + 10
+                    : Math.max(MARGIN.left + 4, acx - half - 10 - hoverLabelW);
+
+                return (
                   <g style={{ pointerEvents: "none" }}>
                     <line
-                      x1={cx}
-                      x2={cx}
-                      y1={yScale(Math.min(yMax, datum.y + datum.yCi))}
-                      y2={yScale(Math.max(yMin, datum.y - datum.yCi))}
-                      className={whiskerClass}
+                      x1={acx}
+                      y1={acy}
+                      x2={acx}
+                      y2={MARGIN.top + plotH}
+                      className="stroke-foreground/35"
+                      strokeDasharray="3 3"
                       strokeWidth={1}
                     />
                     <line
-                      x1={cx - 3.5}
-                      x2={cx + 3.5}
-                      y1={yScale(Math.min(yMax, datum.y + datum.yCi))}
-                      y2={yScale(Math.min(yMax, datum.y + datum.yCi))}
-                      className={whiskerClass}
+                      x1={MARGIN.left}
+                      y1={acy}
+                      x2={acx}
+                      y2={acy}
+                      className="stroke-foreground/35"
+                      strokeDasharray="3 3"
                       strokeWidth={1}
                     />
-                    <line
-                      x1={cx - 3.5}
-                      x2={cx + 3.5}
-                      y1={yScale(Math.max(yMin, datum.y - datum.yCi))}
-                      y2={yScale(Math.max(yMin, datum.y - datum.yCi))}
-                      className={whiskerClass}
-                      strokeWidth={1}
+                    {marks.whiskers && activeDatum.yCi != null ? (
+                      <Whisker
+                        cx={acx}
+                        yTop={yScale(
+                          Math.min(yMax, activeDatum.y + activeDatum.yCi),
+                        )}
+                        yBottom={yScale(
+                          Math.max(yMin, activeDatum.y - activeDatum.yCi),
+                        )}
+                        capHalf={4}
+                        className="stroke-foreground/85"
+                      />
+                    ) : null}
+                    <rect
+                      x={acx - half - 3}
+                      y={acy - half - 3}
+                      width={(half + 3) * 2}
+                      height={(half + 3) * 2}
+                      fill="none"
+                      className="stroke-foreground"
+                      strokeWidth={1.25}
                     />
+                    <rect
+                      x={acx - half}
+                      y={acy - half}
+                      width={half * 2}
+                      height={half * 2}
+                      className="fill-foreground"
+                    />
+                    {/* X-axis callout badge */}
+                    <rect
+                      x={xPillCenter - xPillW / 2}
+                      y={MARGIN.top + plotH + 8}
+                      width={xPillW}
+                      height={20}
+                      className="fill-foreground"
+                    />
+                    <text
+                      x={xPillCenter}
+                      y={MARGIN.top + plotH + 18}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      className="fill-background font-medium"
+                      fontSize={11}
+                    >
+                      {xCallout}
+                    </text>
+                    {/* Y-axis callout badge */}
+                    <rect
+                      x={MARGIN.left - 6 - yPillW}
+                      y={acy - 10}
+                      width={yPillW}
+                      height={20}
+                      className="fill-foreground"
+                    />
+                    <text
+                      x={MARGIN.left - 6 - yPillW / 2}
+                      y={acy}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      className="fill-background font-medium"
+                      fontSize={11}
+                    >
+                      {yCallout}
+                    </text>
+                    {/* Show model name on canvas when hovering an unlabeled point */}
+                    {!hasVisibleLabel && hoverText ? (
+                      <text
+                        x={hoverLeft}
+                        y={acy}
+                        dominantBaseline="central"
+                        paintOrder="stroke"
+                        strokeWidth={4}
+                        strokeLinejoin="round"
+                        className="fill-foreground stroke-card font-medium"
+                        fontSize={12}
+                      >
+                        {hoverText}
+                      </text>
+                    ) : null}
                   </g>
-                ) : null}
-                {/* Invisible hit target in SVG space (avoids HTML/SVG coordinate drift). */}
-                <rect
-                  x={cx - 14}
-                  y={cy - 14}
-                  width={28}
-                  height={28}
-                  className="fill-transparent"
-                  style={{ cursor: "pointer" }}
-                  onClick={() =>
+                );
+              })()
+            : null}
+
+          {/* Invisible hit targets (frontier last so frontier wins close ties) */}
+          {hitOrder.map((datum) => {
+            const cx = xScale(datum.x);
+            const cy = yScale(datum.y);
+            const hitHalf = datum.onFrontier ? 12 : 10;
+            const ariaLabel = `${datum.label.full}: ${formatYDetail(datum.y)} resolution rate, ${formatXDetail(datum.x)} ${xAxis.label.toLowerCase()}`;
+            return (
+              <rect
+                key={`hit-${datum.id}`}
+                x={cx - hitHalf}
+                y={cy - hitHalf}
+                width={hitHalf * 2}
+                height={hitHalf * 2}
+                tabIndex={0}
+                role="button"
+                aria-label={ariaLabel}
+                className="fill-transparent outline-none"
+                style={{ cursor: "pointer" }}
+                onClick={() =>
+                  window.open(
+                    harborLeaderboardRowUrl(
+                      benchmark.package,
+                      benchmark.leaderboard,
+                      datum.id,
+                      benchmark.datasetVersion,
+                    ),
+                    "_blank",
+                    "noopener",
+                  )
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
                     window.open(
                       harborLeaderboardRowUrl(
                         benchmark.package,
@@ -543,85 +1006,43 @@ export function ParetoScatterChart({
                       ),
                       "_blank",
                       "noopener",
-                    )
-                  }
-                  onMouseEnter={(event) => {
-                    const svgBounds = (
-                      event.currentTarget as SVGElement
-                    ).ownerSVGElement!.getBoundingClientRect();
-                    setActive({
-                      id: datum.id,
-                      label: [datum.label.model, datum.label.agent]
-                        .filter(Boolean)
-                        .join(" / "),
-                      yValue: yAxis.format(datum.y),
-                      ciValue:
-                        datum.yCi != null
-                          ? `\u00b1${datum.yCi.toFixed(1)}%`
-                          : null,
-                      xValue: xAxis.format(datum.x),
-                      cx: event.clientX - svgBounds.left,
-                      cy: event.clientY - svgBounds.top,
-                    });
-                    setTipOpen(true);
-                  }}
-                  onMouseMove={(event) => {
-                    const svgBounds = (
-                      event.currentTarget as SVGElement
-                    ).ownerSVGElement!.getBoundingClientRect();
-                    setActive(
-                      (prev) =>
-                        prev && {
-                          ...prev,
-                          cx: event.clientX - svgBounds.left,
-                          cy: event.clientY - svgBounds.top,
-                        },
                     );
-                  }}
-                  onMouseLeave={() => setTipOpen(false)}
-                />
-                <rect
-                  x={cx - half}
-                  y={cy - half}
-                  width={size}
-                  height={size}
-                  className={
-                    datum.onFrontier || active?.id === datum.id
-                      ? "fill-foreground"
-                      : "fill-muted-foreground/35"
                   }
-                  style={{ pointerEvents: "none" }}
-                />
-                {hiddenLabelIds.has(datum.id) ||
-                !(modelText || agentPart) ? null : (
-                  <text
-                    x={labelLeft ? cx - half - 7 : cx + half + 7}
-                    y={cy}
-                    textAnchor={labelLeft ? "end" : "start"}
-                    dominantBaseline="central"
-                    className={
-                      datum.onFrontier
-                        ? "fill-foreground font-normal"
-                        : "fill-muted-foreground/70 font-normal"
-                    }
-                    fontSize={LABEL_FONT}
-                    style={{ pointerEvents: "none" }}
-                  >
-                    <tspan>{modelText}</tspan>
-                    {agentPart ? (
-                      <tspan
-                        className={
-                          datum.onFrontier
-                            ? "fill-muted-foreground"
-                            : "fill-muted-foreground/50"
-                        }
-                      >
-                        {agentPart}
-                      </tspan>
-                    ) : null}
-                  </text>
-                )}
-              </g>
+                }}
+                onFocus={() => {
+                  const scaleRatio = Math.min(1, containerWidth / width);
+                  setActive(buildTip(datum, cx * scaleRatio, cy * scaleRatio));
+                  setTipOpen(true);
+                }}
+                onBlur={() => setTipOpen(false)}
+                onMouseEnter={(event) => {
+                  const svgBounds = (
+                    event.currentTarget as SVGElement
+                  ).ownerSVGElement!.getBoundingClientRect();
+                  setActive(
+                    buildTip(
+                      datum,
+                      event.clientX - svgBounds.left,
+                      event.clientY - svgBounds.top,
+                    ),
+                  );
+                  setTipOpen(true);
+                }}
+                onMouseMove={(event) => {
+                  const svgBounds = (
+                    event.currentTarget as SVGElement
+                  ).ownerSVGElement!.getBoundingClientRect();
+                  setActive(
+                    (prev) =>
+                      prev && {
+                        ...prev,
+                        cx: event.clientX - svgBounds.left,
+                        cy: event.clientY - svgBounds.top,
+                      },
+                  );
+                }}
+                onMouseLeave={() => setTipOpen(false)}
+              />
             );
           })}
         </svg>
@@ -651,20 +1072,45 @@ export function ParetoScatterChart({
             align="start"
             sideOffset={10}
             variant="chart"
-            className="pointer-events-none min-w-40"
+            className="pointer-events-none min-w-48"
           >
             {active ? (
-              <div className="flex w-full flex-col">
-                <p className="mb-1 font-semibold">{active.label}</p>
-                <p className="flex items-baseline justify-between gap-6 opacity-70">
-                  <span>
-                    {active.yValue}
-                    {active.ciValue ? ` ${active.ciValue}` : ""}
-                  </span>
-                  <span>{active.xValue}</span>
-                </p>
-                <p className="mt-1.5 border-t border-border pt-1.5 text-[10.5px] opacity-50">
-                  click to view job
+              <div className="flex w-full flex-col gap-1">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-semibold text-foreground">{active.model}</p>
+                  {active.onFrontier ? (
+                    <span className="border border-foreground/30 px-1 py-px text-[9.5px] tracking-wider text-foreground/80 uppercase">
+                      Pareto
+                    </span>
+                  ) : null}
+                </div>
+                {active.subtitle ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {active.subtitle}
+                  </p>
+                ) : null}
+                <div className="mt-1 flex flex-col gap-0.5 border-t border-border pt-1.5 text-[11.5px] tabular-nums">
+                  <p className="flex items-baseline justify-between gap-6">
+                    <span className="text-muted-foreground">{yAxis.label}</span>
+                    <span className="font-medium text-foreground">
+                      {active.yValue}
+                      {active.ciValue ? (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          {active.ciValue}
+                        </span>
+                      ) : null}
+                    </span>
+                  </p>
+                  <p className="flex items-baseline justify-between gap-6">
+                    <span className="text-muted-foreground">{xAxis.label}</span>
+                    <span className="font-medium text-foreground">
+                      {active.xValue}
+                    </span>
+                  </p>
+                </div>
+                <p className="mt-1 border-t border-border pt-1.5 text-[10.5px] text-muted-foreground/80">
+                  click to view submission
                 </p>
               </div>
             ) : null}
