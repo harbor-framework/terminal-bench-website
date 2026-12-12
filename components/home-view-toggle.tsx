@@ -115,7 +115,7 @@ function scrollToViewSection() {
 /** URL params that belong to a single view; stashed while it isn't active. */
 const VIEW_PARAMS: Record<HomeViewId, string[]> = {
   leaderboard: ["hide"],
-  pareto: ["x", "marks"],
+  pareto: ["x", "scale", "marks"],
   waffle: ["rows", "group", "labels", "big", "transpose"],
 };
 

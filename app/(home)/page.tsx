@@ -85,7 +85,7 @@ export default async function HomePage() {
 
         <div
           id="home-view-section"
-          className="w-full min-w-0 scroll-mt-[62px] px-4 md:px-8"
+          className="mx-auto w-full max-w-8xl min-w-0 scroll-mt-[62px] px-4 md:px-8"
         >
           <HydrationBoundary state={dehydrate(queryClient)}>
             <Suspense fallback={<LeaderboardSkeleton />}>

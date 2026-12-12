@@ -1,5 +1,7 @@
 "use client";
 
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   parseAsArrayOf,
@@ -10,11 +12,16 @@ import {
 import { useMemo } from "react";
 
 import {
+  DEFAULT_PARETO_SCALE,
   DEFAULT_PARETO_X,
   DEFAULT_PARETO_Y,
   PARETO_AXES,
+  PARETO_SCALE_MODES,
   PARETO_X_AXIS_IDS,
   isParetoXAxisId,
+  type ParetoScaleMode,
+  type ParetoXAxisId,
+  type ParetoYAxisId,
 } from "@/components/charts/pareto-axes";
 import {
   ParetoScatterChart,
@@ -22,13 +29,13 @@ import {
   type ParetoDatum,
   buildParetoData,
 } from "@/components/charts/pareto-scatter-chart";
-import { HomeViewToggle } from "@/components/home-view-toggle";
 import {
   BenchmarkSelect,
   useHomeBenchmark,
 } from "@/components/leaderboard/benchmark-select";
 import { LeaderboardToolbar } from "@/components/leaderboard/leaderboard-toolbar";
 import { useLeaderboardFilters } from "@/components/leaderboard/use-leaderboard-filters";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -37,16 +44,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ViewExportActions } from "@/components/view-export-actions";
-import {
-  TERMINAL_BENCH_LEADERBOARD,
-  TERMINAL_BENCH_PACKAGE,
-  fetchLeaderboard,
-  leaderboardQueryKey,
-} from "@/lib/leaderboard";
+import { fetchLeaderboard, leaderboardQueryKey } from "@/lib/leaderboard";
+import { cn } from "@/lib/utils";
 
 const parseParetoXAxis = parseAsStringLiteral(PARETO_X_AXIS_IDS);
+const parseParetoScale = parseAsStringLiteral(PARETO_SCALE_MODES);
 const PARETO_EXPORT_TARGET_ID = "terminal-bench-pareto-export";
-const DEFAULT_OFF_MARKS = ["line", "reasoning"];
+const DEFAULT_OFF_MARKS = ["agent", "reasoning"];
 
 const PARETO_MARK_OPTIONS = [
   { id: "whiskers", label: "Whiskers", canHide: true },
@@ -75,18 +79,20 @@ function escapeMarkdownCell(value: string): string {
 
 function buildParetoMarkdownTable(
   data: ParetoDatum[],
-  xAxisId: typeof DEFAULT_PARETO_X,
-  yAxisId: typeof DEFAULT_PARETO_Y,
+  xAxisId: ParetoXAxisId,
+  yAxisId: ParetoYAxisId,
 ): string {
   const xAxis = PARETO_AXES[xAxisId];
   const yAxis = PARETO_AXES[yAxisId];
+  const formatX = xAxis.formatDetail ?? xAxis.format;
+  const formatY = yAxis.formatDetail ?? yAxis.format;
   const header = ["Model", "Agent", yAxis.label, xAxis.label, "Pareto"];
   const divider = ["---", "---", "---:", "---:", "---"];
   const body = data.map((datum) => [
     datum.label.model,
     datum.label.agent || "-",
-    yAxis.format(datum.y),
-    xAxis.format(datum.x),
+    formatY(datum.y),
+    formatX(datum.x),
     datum.onFrontier ? "Yes" : "No",
   ]);
 
@@ -99,6 +105,12 @@ export function ParetoView() {
   const [xAxisId, setXAxisId] = useQueryState(
     "x",
     parseParetoXAxis.withDefault(DEFAULT_PARETO_X),
+  );
+  const [scaleMode, setScaleMode] = useQueryState(
+    "scale",
+    parseParetoScale
+      .withDefault(DEFAULT_PARETO_SCALE)
+      .withOptions({ clearOnDefault: true }),
   );
 
   const yAxisId = DEFAULT_PARETO_Y;
@@ -148,8 +160,11 @@ export function ParetoView() {
     (axisId) => PARETO_AXES[axisId].label,
   ).reduce((a, b) => (b.length > a.length ? b : a), "");
 
-  const xLabel = PARETO_AXES[xAxisId].label;
+  const xAxisDef = PARETO_AXES[xAxisId];
+  const xLabel = xAxisDef.label;
   const yLabel = PARETO_AXES[yAxisId].label;
+  const supportsLog = Boolean(xAxisDef.supportsLog);
+  const effectiveScale: ParetoScaleMode = supportsLog ? scaleMode : "linear";
   const caption = `Resolution rate of ${benchmark.label} tasks ${PARETO_CAPTIONS[xAxisId]}`;
 
   if (isPending) {
@@ -257,7 +272,7 @@ export function ParetoView() {
         id={PARETO_EXPORT_TARGET_ID}
         className="-mx-4 min-w-0 overflow-hidden rounded-none border border-x-0 bg-card md:mx-0 md:rounded-xl md:border-x"
       >
-        <div className="flex h-12 flex-wrap items-center gap-2 border-b px-6 uppercase">
+        <div className="flex min-h-12 flex-wrap items-center gap-x-2.5 gap-y-2 border-b px-4 py-2 uppercase sm:px-6">
           <span className="text-sm font-medium text-foreground">
             {yLabel} vs
           </span>
@@ -294,12 +309,69 @@ export function ParetoView() {
               ))}
             </SelectContent>
           </Select>
+          {supportsLog ? (
+            <ToggleGroupPrimitive
+              aria-label="X-axis scale"
+              value={[effectiveScale]}
+              onValueChange={(next) => {
+                const value = next[0];
+                if (value === "log" || value === "linear") {
+                  void setScaleMode(value);
+                }
+              }}
+              className="inline-flex h-7 items-center overflow-hidden border border-input bg-background dark:bg-card"
+            >
+              {PARETO_SCALE_MODES.map((mode) => (
+                <TogglePrimitive
+                  key={mode}
+                  value={mode}
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "xs" }),
+                    "relative h-7 rounded-none border-0 px-2 text-xs uppercase",
+                    "not-last:border-r not-last:border-input",
+                    "text-muted-foreground",
+                    "data-pressed:bg-muted data-pressed:text-foreground",
+                    "dark:data-pressed:bg-input",
+                  )}
+                >
+                  {mode === "log" ? "Log" : "Linear"}
+                </TogglePrimitive>
+              ))}
+            </ToggleGroupPrimitive>
+          ) : null}
+          <div className="ml-auto flex items-center gap-4 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="relative inline-flex items-center justify-center"
+              >
+                {marks.line ? (
+                  <span className="h-[1.5px] w-4 bg-foreground/80" />
+                ) : null}
+                <span
+                  className={cn(
+                    "size-2 bg-foreground",
+                    marks.line && "absolute",
+                  )}
+                />
+              </span>
+              Frontier
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="inline-block size-[7px] bg-muted-foreground/60"
+              />
+              Other
+            </span>
+          </div>
         </div>
         <ParetoScatterChart
           benchmark={benchmark}
           data={chartData}
           xAxisId={xAxisId}
           yAxisId={yAxisId}
+          scaleMode={effectiveScale}
           marks={marks}
           className="px-2 py-3"
         />
