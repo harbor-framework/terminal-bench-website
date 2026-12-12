@@ -1,11 +1,6 @@
 import { TerminalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  dehydrate,
-  HydrationBoundary,
-  QueryClient,
-} from "@tanstack/react-query";
-import Link from "next/link";
+import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 import { Suspense } from "react";
 
 import { HeroTitle } from "@/components/hero-title";
@@ -25,14 +20,19 @@ import {
   fetchLeaderboard,
   leaderboardQueryKey,
 } from "@/lib/leaderboard";
+import { getQueryClient } from "@/lib/query-client";
 
 // Fetch current rows on each request so hidden entries never flash before hydration.
 export const revalidate = 0;
 
-export default async function HomePage() {
-  const queryClient = new QueryClient();
+export default function HomePage() {
+  const queryClient = getQueryClient();
 
-  await queryClient.prefetchQuery({
+  // Start fetching on the server without blocking the initial route response;
+  // getQueryClient dehydrates pending queries so fresh rows stream into
+  // HydrationBoundary while the shell renders immediately (and repeat visits
+  // from /run use the warm client cache with zero wait).
+  void queryClient.prefetchQuery({
     queryKey: leaderboardQueryKey(
       TERMINAL_BENCH_PACKAGE,
       TERMINAL_BENCH_LEADERBOARD,
