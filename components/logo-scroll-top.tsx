@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 export function LogoScrollTop() {
   useEffect(() => {
     function onClick(event: MouseEvent) {
+      if (window.location.pathname !== '/') return;
       const target = event.target as Element | null;
       if (target?.closest('#nd-nav a[href="/"]')) {
         window.scrollTo({ top: 0, behavior: 'smooth' });

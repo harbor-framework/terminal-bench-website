@@ -50,6 +50,16 @@ const config = {
         permanent: true,
       },
       {
+        source: '/leaderboard/terminal-bench/4.1',
+        destination: '/?version=4.1',
+        permanent: true,
+      },
+      {
+        source: '/leaderboard/terminal-bench/4.0',
+        destination: '/?version=4.0',
+        permanent: true,
+      },
+      {
         source: '/leaderboard/terminal-bench/3.0',
         destination: '/?version=3.0',
         permanent: true,
@@ -102,7 +112,12 @@ const config = {
       {
         source: '/tasks',
         destination:
-          'https://hub.harborframework.com/datasets/terminal-bench/terminal-bench/4',
+          'https://hub.harborframework.com/datasets/terminal-bench/terminal-bench/5',
+        permanent: true,
+      },
+      {
+        source: '/terminus',
+        destination: '/news/terminus',
         permanent: true,
       },
       // Legacy docs run pages -> the run page; /docs is placeholder for now.
@@ -113,6 +128,11 @@ const config = {
       },
       {
         source: '/docs',
+        destination: '/run',
+        permanent: false,
+      },
+      {
+        source: '/docs/:path*',
         destination: '/run',
         permanent: false,
       },
