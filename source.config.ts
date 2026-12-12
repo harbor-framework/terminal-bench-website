@@ -49,6 +49,13 @@ export const blog = defineCollections({
   }),
 });
 
+/** Contributors credited in each release, one file per version (e.g. 4.1.md). */
+export const contributors = defineCollections({
+  type: 'doc',
+  dir: 'content/contributors',
+  schema: frontmatterSchema,
+});
+
 export default defineConfig({
   mdxOptions: {
     // MDX options
