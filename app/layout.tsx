@@ -19,7 +19,10 @@ const siteDescription =
   'A benchmark to measure and evolve with the frontier of agent work';
 
 export const metadata: Metadata = {
-  title: appName,
+  title: {
+    default: appName,
+    template: `%s | ${appName}`,
+  },
   metadataBase: new URL(siteUrl),
   description: siteDescription,
   icons: {

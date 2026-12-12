@@ -147,7 +147,7 @@ export default function DataDashboard() {
                   <tr key={t.id} className="border-t hover:bg-muted" style={{ borderColor: CHROME.border }}>
                     <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.text }}>{t.model}</td>
                     <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.muted }}>{t.harness}</td>
-                    <td className="py-1.5 pr-3"><a href={`/harbor-index/${encodeURIComponent(t.id)}/`} className="font-mono hover:underline" style={{ color: CHROME.accentHover }}>{t.task}</a></td>
+                    <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.text }}>{t.task}</td>
                     <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.muted }}>{t.benchmark}</td>
                     <td className="py-1.5 pr-3"><OutcomeBadge o={t.outcome} /></td>
                     <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.muted }}>{t.reward == null ? "—" : t.reward.toFixed(2)}</td>
@@ -176,7 +176,7 @@ export default function DataDashboard() {
             <tbody>
               {tShown.map((t) => (
                 <tr key={t.task} className="border-t hover:bg-muted" style={{ borderColor: CHROME.border }}>
-                  <td className="py-1.5 pr-3"><a href={`/harbor-index/task/${encodeURIComponent(t.task)}/`} className="text-left font-mono hover:underline" style={{ color: CHROME.accentHover }}>{t.task}</a></td>
+                  <td className="py-1.5 pr-3"><button type="button" onClick={() => { setQ(t.task); setTab("trials"); setPage(0); }} className="cursor-pointer text-left font-mono hover:underline" style={{ color: CHROME.accentHover }}>{t.task}</button></td>
                   <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.muted }}>{t.benchmark}</td>
                   <td className="py-1.5 pr-3 font-mono" style={{ color: CHROME.text }}>{t.solve_rate}%</td>
                   <td className="py-1.5 pr-3">

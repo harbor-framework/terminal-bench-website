@@ -16,6 +16,14 @@ const CONTRIBUTORS_DESCRIPTION =
 export const metadata: Metadata = {
   title: "Contributors",
   description: CONTRIBUTORS_DESCRIPTION,
+  openGraph: {
+    title: "Contributors | TERMINAL-BENCH",
+    description: CONTRIBUTORS_DESCRIPTION,
+  },
+  twitter: {
+    title: "Contributors | TERMINAL-BENCH",
+    description: CONTRIBUTORS_DESCRIPTION,
+  },
 };
 
 /** content/contributors/<version>.md, newest version first. */

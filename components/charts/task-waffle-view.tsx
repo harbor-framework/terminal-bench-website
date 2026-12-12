@@ -1136,20 +1136,29 @@ export function TaskWaffleView() {
   // the (fast) leaderboard query resolves before the waffle payload; pairing
   // stale trials with new rows would blank cells and shuffle columns, so keep
   // showing the previous consistent snapshot until the new pair is complete.
-  const lastConsistent = useRef<{
+  const [lastConsistent, setLastConsistent] = useState<{
     data: WafflePayload;
     rows: LeaderboardRow[];
   } | null>(null);
-  if (data && leaderboardData?.leaderboard.name === data.leaderboard.name) {
+  const consistentNow =
+    data && leaderboardData?.leaderboard.name === data.leaderboard.name
+      ? { data, rows: filteredRows }
+      : null;
+  if (
+    consistentNow &&
+    (!lastConsistent ||
+      lastConsistent.data !== consistentNow.data ||
+      lastConsistent.rows !== consistentNow.rows)
+  ) {
     // Keep the snapshot referentially stable across unrelated renders (e.g.
     // hover state) — a fresh object here would rebuild the matrix and
     // re-render the whole SVG on every tooltip move.
-    const prev = lastConsistent.current;
-    if (!prev || prev.data !== data || prev.rows !== filteredRows) {
-      lastConsistent.current = { data, rows: filteredRows };
-    }
+    setLastConsistent(consistentNow);
   }
-  const snapshot = lastConsistent.current ?? (data ? { data, rows: [] } : null);
+  const snapshot = useMemo(
+    () => lastConsistent ?? (data ? { data, rows: [] } : null),
+    [lastConsistent, data],
+  );
 
   // While switching versions the previous snapshot keeps rendering; if the
   // new pair isn't ready within 200ms, drop to the loading state instead of
@@ -1160,14 +1169,16 @@ export function TaskWaffleView() {
     !rowsArePlaceholder &&
     !!data &&
     leaderboardData?.leaderboard.name === data.leaderboard.name;
+  const [loadingBenchmarkId, setLoadingBenchmarkId] = useState(benchmark.id);
   const [showLoading, setShowLoading] = useState(false);
   const [timedOutBenchmark, setTimedOutBenchmark] = useState<string | null>(null);
-  useEffect(() => {
+  if (loadingBenchmarkId !== benchmark.id) {
+    setLoadingBenchmarkId(benchmark.id);
+    setShowLoading(false);
     setTimedOutBenchmark(null);
-    if (pairReady) {
-      setShowLoading(false);
-      return;
-    }
+  }
+  useEffect(() => {
+    if (pairReady) return;
     const timer = window.setTimeout(() => setShowLoading(true), 200);
     const timeout = window.setTimeout(
       () => setTimedOutBenchmark(benchmark.id),

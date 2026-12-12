@@ -60,5 +60,13 @@ export async function generateMetadata(
   return {
     title: page.data.title,
     description: page.data.description,
+    openGraph: {
+      title: `${page.data.title} | TERMINAL-BENCH`,
+      description: page.data.description,
+    },
+    twitter: {
+      title: `${page.data.title} | TERMINAL-BENCH`,
+      description: page.data.description,
+    },
   };
 }

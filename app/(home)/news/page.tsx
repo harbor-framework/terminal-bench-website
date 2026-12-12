@@ -1,7 +1,24 @@
+import type { Metadata } from 'next';
 import { blog } from '@/lib/source';
 import { cn } from '@/lib/utils';
 import { GeistSans } from 'geist/font/sans';
 import { NewsCard } from './components/news-card';
+
+const BLOG_DESCRIPTION =
+  'Updates and announcements from the Terminal-Bench team';
+
+export const metadata: Metadata = {
+  title: 'Blog',
+  description: BLOG_DESCRIPTION,
+  openGraph: {
+    title: 'Blog | TERMINAL-BENCH',
+    description: BLOG_DESCRIPTION,
+  },
+  twitter: {
+    title: 'Blog | TERMINAL-BENCH',
+    description: BLOG_DESCRIPTION,
+  },
+};
 
 export default async function BlogPage() {
   const posts = blog.getPages();

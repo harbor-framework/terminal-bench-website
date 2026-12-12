@@ -30,10 +30,6 @@ const FAMILY_DEF: Record<FamilyKey, string> = {
   fn: "A verifier FAIL caused by the test infrastructure (a broken environment, flaky check, or staging bug) or an over-strict verifier gate, not by the agent's work.",
 };
 
-function rolloutHref(id: string) {
-  return `/harbor-index/${encodeURIComponent(id)}/`;
-}
-
 export default function FailureModesByModel() {
   // Aggregate each model's 17 codes into the 6 semantic families.
   const famByModel = useMemo(() => {
@@ -142,9 +138,9 @@ export default function FailureModesByModel() {
         {selExamples.length > 0 && (
           <p className="max-w-3xl text-sm leading-relaxed" style={{ color: CHROME.text }}>
             <strong>Example:</strong>{" "}
-            <a href={rolloutHref(selExamples[0].rollout_id)} className="font-medium hover:underline" style={{ color: CHROME.accentHover }}>
+            <span className="font-mono font-medium" style={{ color: CHROME.text }}>
               {selExamples[0].model_label} on {selExamples[0].rollout_id}
-            </a>
+            </span>
             {": "}{selExamples[0].summary}
           </p>
         )}

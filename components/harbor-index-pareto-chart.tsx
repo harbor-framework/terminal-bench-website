@@ -282,7 +282,7 @@ export function HarborIndexParetoChart({
         <div className="relative h-[420px] w-full" ref={chartRef}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart margin={{ top: 14, right: 18, left: 4, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 type="number"
                 dataKey="cost"
