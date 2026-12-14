@@ -339,32 +339,6 @@ export function ParetoView() {
               ))}
             </ToggleGroupPrimitive>
           ) : null}
-          <div className="ml-auto flex items-center gap-4 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="relative inline-flex items-center justify-center"
-              >
-                {marks.line ? (
-                  <span className="h-[1.5px] w-4 bg-foreground/80" />
-                ) : null}
-                <span
-                  className={cn(
-                    "size-2 bg-foreground",
-                    marks.line && "absolute",
-                  )}
-                />
-              </span>
-              Frontier
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="inline-block size-[7px] bg-muted-foreground/60"
-              />
-              Other
-            </span>
-          </div>
         </div>
         <ParetoScatterChart
           benchmark={benchmark}
