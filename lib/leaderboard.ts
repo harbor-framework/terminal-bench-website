@@ -226,6 +226,29 @@ export function parseLeaderboardLink(
   return { url, label };
 }
 
+const ROUTER_MODEL_LABELS = new Set(['copilot fusion']);
+
+/** Plain-text model display label for a leaderboard row. */
+export function getModelDisplayLabel(row: LeaderboardRow): string {
+  const value = getAccessorValue(row, 'metadata.model_display');
+  return (
+    parseLeaderboardLink(value)?.label ??
+    (typeof value === 'string' ? value : '')
+  );
+}
+
+/** Whether a model label identifies a router model that dispatches across models. */
+export function isRouterModelLabel(label: string): boolean {
+  return ROUTER_MODEL_LABELS.has(label.trim().toLowerCase());
+}
+
+/** Whether a leaderboard row uses a router model. */
+export function isRouterModel(row: LeaderboardRow): boolean {
+  const explicit = getAccessorValue(row, 'metadata.is_router');
+  if (typeof explicit === 'boolean') return explicit;
+  return isRouterModelLabel(getModelDisplayLabel(row));
+}
+
 export function formatLeaderboardCell(
   value: unknown,
   type: LeaderboardColumnType,

@@ -1129,8 +1129,14 @@ export function TaskWaffleView() {
     queryFn: () => fetchLeaderboard(benchmark.package, benchmark.leaderboard),
     placeholderData: keepPreviousData,
   });
-  const { facets, filters, handleFiltersChange, filteredRows, toolbarColumns } =
-    useLeaderboardFilters(leaderboardData);
+  const {
+    facets,
+    filters,
+    handleFiltersChange,
+    filteredRows,
+    toolbarColumns,
+    hasRouterModels,
+  } = useLeaderboardFilters(leaderboardData);
 
   // Render only consistent (payload, rows) pairs. During a benchmark switch
   // the (fast) leaderboard query resolves before the waffle payload; pairing
@@ -1374,6 +1380,7 @@ export function TaskWaffleView() {
               numberBounds={facets.numberBounds}
               dateBounds={facets.dateBounds}
               setOptions={facets.setOptions}
+              hasRouterModels={hasRouterModels}
               columnVisibility={optionVisibility}
               onColumnVisibilityChange={(next) =>
                 setOptionVisibility(
@@ -1413,6 +1420,7 @@ export function TaskWaffleView() {
             numberBounds={facets.numberBounds}
             dateBounds={facets.dateBounds}
             setOptions={facets.setOptions}
+            hasRouterModels={hasRouterModels}
             columnVisibility={optionVisibility}
             onColumnVisibilityChange={(next) =>
               setOptionVisibility(

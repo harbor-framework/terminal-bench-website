@@ -17,16 +17,12 @@ import { useQueryState } from 'nuqs';
 import { useMemo } from 'react';
 
 import { LeaderboardSkeleton } from '@/components/leaderboard/leaderboard-skeleton';
+import { LeaderboardToolbar } from '@/components/leaderboard/leaderboard-toolbar';
 import {
-  applyLeaderboardFilters,
-  buildFilterFacets,
-  LeaderboardToolbar,
-  type LeaderboardFilters,
-} from '@/components/leaderboard/leaderboard-toolbar';
-import {
-  keepBestEffortRows,
-  useEffortMode,
-} from '@/components/leaderboard/use-leaderboard-filters';
+  RouterModelIndicator,
+  RouterModelLegendIcon,
+} from '@/components/leaderboard/router-model-indicator';
+import { useLeaderboardFilters } from '@/components/leaderboard/use-leaderboard-filters';
 import { DataTable } from '@/components/ui/data-table';
 import { ViewExportActions } from '@/components/view-export-actions';
 import {
@@ -38,18 +34,14 @@ import {
   formatLeaderboardCell,
   getAccessorValue,
   harborLeaderboardRowUrl,
+  isRouterModel,
   leaderboardQueryKey,
   parseLeaderboardLink,
   type LeaderboardColumn,
   type LeaderboardColumnType,
   type LeaderboardRow,
 } from '@/lib/leaderboard';
-import {
-  fromUrlFilters,
-  hiddenColumnsParser,
-  leaderboardFiltersParser,
-  toUrlFilters,
-} from '@/lib/leaderboard-url-state';
+import { hiddenColumnsParser } from '@/lib/leaderboard-url-state';
 import { cn } from '@/lib/utils';
 
 const SORTABLE_COLUMN_IDS = new Set([
@@ -449,14 +441,18 @@ function buildColumns(
               typeof effort === 'string' && effort.trim()
                 ? effort.trim()
                 : null;
+            const router = isRouterModel(row.original);
             return (
-              <span className="inline-flex items-baseline gap-1">
-                <LeaderboardCell value={value} type={displayType} />
-                {effortLabel ? (
-                  <span className="text-xs text-muted-foreground">
-                    ({effortLabel})
-                  </span>
-                ) : null}
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-baseline gap-1">
+                  <LeaderboardCell value={value} type={displayType} />
+                  {effortLabel ? (
+                    <span className="text-xs text-muted-foreground">
+                      ({effortLabel})
+                    </span>
+                  ) : null}
+                </span>
+                {router ? <RouterModelIndicator /> : null}
               </span>
             );
           }
@@ -575,29 +571,18 @@ export function LeaderboardTable() {
     placeholderData: keepPreviousData,
   });
 
-  const facets = useMemo(() => {
-    if (!data) {
-      return {
-        numberBounds: {},
-        dateBounds: {},
-        setOptions: {},
-      };
-    }
-    return buildFilterFacets(data.leaderboard.columns, data.rows);
-  }, [data]);
+  const {
+    facets,
+    filters,
+    handleFiltersChange,
+    filteredRows,
+    toolbarColumns,
+    hasRouterModels,
+  } = useLeaderboardFilters(data);
 
-  const [urlFilters, setUrlFilters] = useQueryState(
-    'filters',
-    leaderboardFiltersParser,
-  );
   const [hiddenColumns, setHiddenColumns] = useQueryState(
     'hide',
     hiddenColumnsParser,
-  );
-
-  const filters = useMemo(
-    () => fromUrlFilters(urlFilters, facets.numberBounds),
-    [facets.numberBounds, urlFilters],
   );
 
   const columnVisibility = useMemo(() => {
@@ -607,10 +592,6 @@ export function LeaderboardTable() {
     }
     return visibility;
   }, [hiddenColumns]);
-
-  function handleFiltersChange(next: LeaderboardFilters) {
-    void setUrlFilters(toUrlFilters(next, facets.numberBounds));
-  }
 
   const handleColumnVisibilityChange: OnChangeFn<VisibilityState> = (
     updater,
@@ -624,17 +605,10 @@ export function LeaderboardTable() {
     void setHiddenColumns(hidden);
   };
 
-  const [effortMode] = useEffortMode();
-  const filteredRows = useMemo(() => {
-    if (!data) return [];
-    const rows = applyLeaderboardFilters(
-      data.rows,
-      data.leaderboard.columns,
-      filters,
-      facets.numberBounds,
-    );
-    return effortMode === 'all' ? rows : keepBestEffortRows(rows);
-  }, [data, effortMode, facets.numberBounds, filters]);
+  const hasVisibleRouterModels = useMemo(
+    () => filteredRows.some(isRouterModel),
+    [filteredRows],
+  );
 
   const tableColumns = useMemo(
     () => (data ? buildColumns(data.leaderboard.columns) : []),
@@ -653,14 +627,6 @@ export function LeaderboardTable() {
           canHide: true,
         })),
     ];
-  }, [data]);
-
-  const toolbarColumns = useMemo(() => {
-    if (!data) return [];
-    return data.leaderboard.columns.map((column) => ({
-      ...column,
-      header: displayColumnHeader(column),
-    }));
   }, [data]);
 
   if (isPending) {
@@ -709,21 +675,33 @@ export function LeaderboardTable() {
               <LeaderboardToolbar
                 columns={toolbarColumns}
                 columnOptions={columnOptions}
-              filters={filters}
-              onFiltersChange={handleFiltersChange}
-              numberBounds={facets.numberBounds}
-              dateBounds={facets.dateBounds}
-              setOptions={facets.setOptions}
-              columnVisibility={columnVisibility}
-              onColumnVisibilityChange={handleColumnVisibilityChange}
+                filters={filters}
+                onFiltersChange={handleFiltersChange}
+                numberBounds={facets.numberBounds}
+                dateBounds={facets.dateBounds}
+                setOptions={facets.setOptions}
+                hasRouterModels={hasRouterModels}
+                columnVisibility={columnVisibility}
+                onColumnVisibilityChange={handleColumnVisibilityChange}
               />
             </div>
           </div>
         }
         footer={
-          <footer className="flex min-h-12 items-center justify-center border-t px-6 py-2 text-center text-sm text-muted-foreground">
-            Resolution rate of {benchmark.label} tasks ± 95% confidence
-            interval
+          <footer className="flex min-h-12 flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t px-6 py-2 text-center text-sm text-muted-foreground">
+            <span>
+              Resolution rate of {benchmark.label} tasks ± 95% confidence
+              interval
+            </span>
+            {hasVisibleRouterModels ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <RouterModelLegendIcon />
+                  <span>Router model</span>
+                </span>
+              </>
+            ) : null}
           </footer>
         }
       />

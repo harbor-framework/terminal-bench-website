@@ -122,8 +122,14 @@ export function ParetoView() {
     placeholderData: keepPreviousData,
   });
 
-  const { facets, filters, handleFiltersChange, filteredRows, toolbarColumns } =
-    useLeaderboardFilters(data);
+  const {
+    facets,
+    filters,
+    handleFiltersChange,
+    filteredRows,
+    toolbarColumns,
+    hasRouterModels,
+  } = useLeaderboardFilters(data);
 
   const chartData = useMemo(
     () => buildParetoData(filteredRows, xAxisId, yAxisId),
@@ -187,6 +193,7 @@ export function ParetoView() {
               numberBounds={facets.numberBounds}
               dateBounds={facets.dateBounds}
               setOptions={facets.setOptions}
+              hasRouterModels={hasRouterModels}
               columnVisibility={markVisibility}
               onColumnVisibilityChange={(next) =>
                 setMarkVisibility(
@@ -223,6 +230,7 @@ export function ParetoView() {
               numberBounds={facets.numberBounds}
               dateBounds={facets.dateBounds}
               setOptions={facets.setOptions}
+              hasRouterModels={hasRouterModels}
               columnVisibility={markVisibility}
               onColumnVisibilityChange={(next) =>
                 setMarkVisibility(
@@ -259,6 +267,7 @@ export function ParetoView() {
             numberBounds={facets.numberBounds}
             dateBounds={facets.dateBounds}
             setOptions={facets.setOptions}
+            hasRouterModels={hasRouterModels}
             columnVisibility={markVisibility}
             onColumnVisibilityChange={(next) =>
               setMarkVisibility(
