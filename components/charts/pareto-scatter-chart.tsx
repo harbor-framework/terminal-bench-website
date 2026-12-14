@@ -21,6 +21,7 @@ import {
   buildLinearTicks,
   buildParetoXScale,
 } from "@/components/charts/pareto-scale";
+import { RouterModelGlyph } from "@/components/leaderboard/router-model-indicator";
 import {
   Tooltip,
   TooltipContent,
@@ -29,6 +30,7 @@ import {
 import {
   getAccessorValue,
   harborLeaderboardRowUrl,
+  isRouterModel,
   type LeaderboardRow,
   type HomeBenchmark,
 } from "@/lib/leaderboard";
@@ -41,6 +43,7 @@ export type ParetoDatum = {
   /** 95% CI half-width on the y value, when the leaderboard provides one. */
   yCi: number | null;
   onFrontier: boolean;
+  isRouter: boolean;
 };
 
 const MIN_WIDTH = 480;
@@ -120,6 +123,7 @@ export function buildParetoData(
         x,
         y,
         yCi: yAxisId === "accuracy" ? halfWidth : null,
+        isRouter: isRouterModel(row),
       };
     })
     .filter((row): row is Omit<ParetoDatum, "onFrontier"> => row != null);
@@ -157,6 +161,7 @@ type ActiveTip = {
   model: string;
   subtitle: string;
   onFrontier: boolean;
+  isRouter: boolean;
   yValue: string;
   ciValue: string | null;
   xValue: string;
@@ -422,6 +427,7 @@ export function ParetoScatterChart({
       model: datum.label.model,
       subtitle: subtitleParts.join(" · "),
       onFrontier: datum.onFrontier,
+      isRouter: datum.isRouter,
       yValue: formatYDetail(datum.y),
       ciValue: datum.yCi != null ? `\u00b1${datum.yCi.toFixed(1)}%` : null,
       xValue: formatXDetail(datum.x),
@@ -1078,10 +1084,20 @@ export function ParetoScatterChart({
               <div className="flex w-full flex-col gap-1">
                 <div className="flex items-center justify-between gap-3">
                   <p className="font-semibold text-foreground">{active.model}</p>
-                  {active.onFrontier ? (
-                    <span className="border border-foreground/30 px-1 py-px text-[9.5px] tracking-wider text-foreground/80 uppercase">
-                      Pareto
-                    </span>
+                  {active.isRouter || active.onFrontier ? (
+                    <div className="flex items-center gap-1">
+                      {active.isRouter ? (
+                        <span className="inline-flex items-center gap-1 border border-border bg-muted/60 px-1 py-px text-[9.5px] tracking-wider text-muted-foreground uppercase">
+                          <RouterModelGlyph className="size-2.5" />
+                          Router
+                        </span>
+                      ) : null}
+                      {active.onFrontier ? (
+                        <span className="border border-foreground/30 px-1 py-px text-[9.5px] tracking-wider text-foreground/80 uppercase">
+                          Pareto
+                        </span>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
                 {active.subtitle ? (

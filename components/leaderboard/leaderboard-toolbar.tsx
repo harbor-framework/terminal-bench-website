@@ -4,6 +4,7 @@ import {
   Cancel01Icon,
   FilterIcon,
   LayoutThreeColumnIcon,
+  SplitIcon,
 } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import type { DateRange } from 'react-day-picker';
@@ -11,7 +12,10 @@ import type { OnChangeFn, VisibilityState } from '@tanstack/react-table';
 import { useMemo } from 'react';
 
 import { HomeViewToggle } from '@/components/home-view-toggle';
-import { useEffortMode } from '@/components/leaderboard/use-leaderboard-filters';
+import {
+  useEffortMode,
+  useRouterMode,
+} from '@/components/leaderboard/use-leaderboard-filters';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -51,6 +55,7 @@ import { Slider } from '@/components/ui/slider';
 import {
   formatLeaderboardCell,
   getAccessorValue,
+  isRouterModelLabel,
   parseLeaderboardLink,
   type LeaderboardColumn,
   type LeaderboardRow,
@@ -272,6 +277,7 @@ type LeaderboardToolbarProps = {
   numberBounds: NumberBounds;
   dateBounds: DateBounds;
   setOptions: SetOptions;
+  hasRouterModels?: boolean;
   columnVisibility: VisibilityState;
   onColumnVisibilityChange: OnChangeFn<VisibilityState>;
 };
@@ -284,10 +290,19 @@ export function LeaderboardToolbar({
   numberBounds,
   dateBounds,
   setOptions,
+  hasRouterModels,
   columnVisibility,
   onColumnVisibilityChange,
 }: LeaderboardToolbarProps) {
-  const activeFilterCount = countActiveFilters(filters, numberBounds);
+  const [effortMode, setEffortMode] = useEffortMode();
+  const [routerMode, setRouterMode] = useRouterMode();
+
+  const benchmarkHasRouters =
+    hasRouterModels ??
+    (setOptions.model_display ?? []).some(isRouterModelLabel);
+  const routerExcluded = routerMode === 'exclude';
+  const activeFilterCount =
+    countActiveFilters(filters, numberBounds) + (routerExcluded ? 1 : 0);
 
   const filterColumns = useMemo(
     () => columns.filter((column) => column.id !== 'rank'),
@@ -296,6 +311,9 @@ export function LeaderboardToolbar({
 
   function resetFilters() {
     onFiltersChange(createEmptyFilters(numberBounds));
+    if (routerExcluded) {
+      void setRouterMode('include');
+    }
   }
 
   function toggleSetValue(columnId: string, value: string, checked: boolean) {
@@ -334,8 +352,6 @@ export function LeaderboardToolbar({
       },
     });
   }
-
-  const [effortMode, setEffortMode] = useEffortMode();
 
   const visibleColumnIds = columnOptions
     .filter((column) => columnVisibility[column.id] !== false)
@@ -397,8 +413,17 @@ export function LeaderboardToolbar({
       }
     }
 
+    if (routerExcluded) {
+      chips.push({
+        key: 'router:exclude',
+        header: columnById.get('model_display')?.header ?? 'MODEL',
+        label: 'hide routers',
+        onRemove: () => void setRouterMode('include'),
+      });
+    }
+
     return chips;
-  }, [columnById, filters, numberBounds]);
+  }, [columnById, filters, numberBounds, routerExcluded, setRouterMode]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-wrap-reverse items-center justify-end gap-1.5 max-[529px]:basis-full">
@@ -519,6 +544,9 @@ export function LeaderboardToolbar({
                     if (!options?.length) return null;
                     const selected = filters.sets[column.id] ?? [];
                     const selectedSet = new Set(selected);
+                    const showRouterSection =
+                      column.id === 'model_display' &&
+                      (benchmarkHasRouters || routerExcluded);
 
                     return (
                       <div key={column.id} className="flex flex-col gap-3">
@@ -526,6 +554,21 @@ export function LeaderboardToolbar({
                           {column.header}
                         </p>
                         <div className="flex flex-col gap-2">
+                          {showRouterSection ? (
+                            <div className="mb-1 border-b border-border pb-2.5">
+                              <label className="flex items-center gap-3 text-sm">
+                                <Checkbox
+                                  checked={!routerExcluded}
+                                  onCheckedChange={(checked) =>
+                                    void setRouterMode(
+                                      checked === true ? 'include' : 'exclude',
+                                    )
+                                  }
+                                />
+                                <span className="truncate">show routers</span>
+                              </label>
+                            </div>
+                          ) : null}
                           {options.map((option) => (
                             <label
                               key={option}
@@ -541,13 +584,24 @@ export function LeaderboardToolbar({
                                   )
                                 }
                               />
-                              <span className="truncate">
-                                {column.type === 'boolean'
-                                  ? formatLeaderboardCell(
-                                      option === 'true',
-                                      'boolean',
-                                    )
-                                  : option}
+                              <span className="inline-flex min-w-0 items-center gap-1.5">
+                                <span className="truncate">
+                                  {column.type === 'boolean'
+                                    ? formatLeaderboardCell(
+                                        option === 'true',
+                                        'boolean',
+                                      )
+                                    : option}
+                                </span>
+                                {column.id === 'model_display' &&
+                                isRouterModelLabel(option) ? (
+                                  <HugeiconsIcon
+                                    icon={SplitIcon}
+                                    strokeWidth={2}
+                                    aria-label="Router model"
+                                    className="size-3.5 shrink-0 text-muted-foreground"
+                                  />
+                                ) : null}
                               </span>
                             </label>
                           ))}
@@ -759,6 +813,12 @@ export function LeaderboardToolbar({
                 if (!options?.length) return null;
                 const selected = filters.sets[column.id] ?? [];
                 const selectedSet = new Set(selected);
+                const showRouterSection =
+                  column.id === 'model_display' &&
+                  (benchmarkHasRouters || routerExcluded);
+                const selectedCount =
+                  selected.length +
+                  (column.id === 'model_display' && routerExcluded ? 1 : 0);
 
                 return (
                   <DropdownMenuSub key={column.id}>
@@ -766,9 +826,9 @@ export function LeaderboardToolbar({
                       <span className="min-w-0 flex-1 truncate">
                         {column.header}
                       </span>
-                      {selected.length > 0 ? (
+                      {selectedCount > 0 ? (
                         <span className="ml-2 text-xs tabular-nums text-muted-foreground">
-                          {selected.length}
+                          {selectedCount}
                         </span>
                       ) : null}
                     </DropdownMenuSubTrigger>
@@ -786,6 +846,21 @@ export function LeaderboardToolbar({
                           <DropdownMenuSeparator />
                         </>
                       ) : null}
+                      {showRouterSection ? (
+                        <>
+                          <DropdownMenuCheckboxItem
+                            checked={!routerExcluded}
+                            onCheckedChange={(checked) =>
+                              void setRouterMode(
+                                checked ? 'include' : 'exclude',
+                              )
+                            }
+                          >
+                            show routers
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuSeparator />
+                        </>
+                      ) : null}
                       <ScrollArea className="h-full max-h-64 [&_[data-slot=scroll-area-viewport]]:max-h-64">
                         {options.map((option) => (
                           <DropdownMenuCheckboxItem
@@ -795,13 +870,24 @@ export function LeaderboardToolbar({
                               toggleSetValue(column.id, option, checked)
                             }
                           >
-                            <span className="truncate">
-                              {column.type === 'boolean'
-                                ? formatLeaderboardCell(
-                                    option === 'true',
-                                    'boolean',
-                                  )
-                                : option}
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <span className="truncate">
+                                {column.type === 'boolean'
+                                  ? formatLeaderboardCell(
+                                      option === 'true',
+                                      'boolean',
+                                    )
+                                  : option}
+                              </span>
+                              {column.id === 'model_display' &&
+                              isRouterModelLabel(option) ? (
+                                <HugeiconsIcon
+                                  icon={SplitIcon}
+                                  strokeWidth={2}
+                                  aria-label="Router model"
+                                  className="size-3.5 shrink-0 text-muted-foreground"
+                                />
+                              ) : null}
                             </span>
                           </DropdownMenuCheckboxItem>
                         ))}

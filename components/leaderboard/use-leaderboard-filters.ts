@@ -9,7 +9,11 @@ import {
   buildFilterFacets,
   type LeaderboardFilters,
 } from '@/components/leaderboard/leaderboard-toolbar';
-import type { LeaderboardReadResponse } from '@/lib/leaderboard';
+import {
+  isRouterModel,
+  type LeaderboardReadResponse,
+  type LeaderboardRow,
+} from '@/lib/leaderboard';
 import {
   fromUrlFilters,
   leaderboardFiltersParser,
@@ -18,6 +22,9 @@ import {
 
 const EFFORT_MODES = ['best', 'all'] as const;
 export type EffortMode = (typeof EFFORT_MODES)[number];
+
+const ROUTER_MODES = ['include', 'exclude'] as const;
+export type RouterMode = (typeof ROUTER_MODES)[number];
 
 /** Keep only the best-scoring reasoning effort per model+agent pair. */
 export function keepBestEffortRows<
@@ -51,6 +58,16 @@ export function keepBestEffortRows<
   });
 }
 
+/** Exclude router-model submissions when routerMode is "exclude". */
+export function applyRouterMode(
+  rows: LeaderboardRow[],
+  routerMode: RouterMode,
+): LeaderboardRow[] {
+  return routerMode === 'exclude'
+    ? rows.filter((row) => !isRouterModel(row))
+    : rows;
+}
+
 /**
  * Whether to show every reasoning-effort submission or only the best-scoring
  * one per model+agent pair (the default).
@@ -63,8 +80,21 @@ export function useEffortMode() {
 }
 
 /**
- * Shared URL-backed leaderboard filter state, so the pareto and waffle views
- * scope to the same `filters` query param as the leaderboard table.
+ * Whether to include router models (e.g. Copilot Fusion) in leaderboard,
+ * Pareto, and waffle views.
+ */
+export function useRouterMode() {
+  return useQueryState(
+    'routers',
+    parseAsStringLiteral(ROUTER_MODES)
+      .withDefault('include')
+      .withOptions({ clearOnDefault: true }),
+  );
+}
+
+/**
+ * Shared URL-backed leaderboard filter state, so the leaderboard table, pareto,
+ * and waffle views scope to the same query params.
  */
 export function useLeaderboardFilters(
   data: LeaderboardReadResponse | undefined,
@@ -91,16 +121,23 @@ export function useLeaderboardFilters(
   }
 
   const [effortMode] = useEffortMode();
+  const [routerMode] = useRouterMode();
+  const hasRouterModels = useMemo(
+    () => Boolean(data?.rows.some(isRouterModel)),
+    [data],
+  );
+
   const filteredRows = useMemo(() => {
     if (!data) return [];
-    const rows = applyLeaderboardFilters(
+    const filtered = applyLeaderboardFilters(
       data.rows,
       data.leaderboard.columns,
       filters,
       facets.numberBounds,
     );
+    const rows = applyRouterMode(filtered, routerMode);
     return effortMode === 'all' ? rows : keepBestEffortRows(rows);
-  }, [data, effortMode, facets.numberBounds, filters]);
+  }, [data, effortMode, facets.numberBounds, filters, routerMode]);
 
   const toolbarColumns = useMemo(() => {
     if (!data) return [];
@@ -115,5 +152,12 @@ export function useLeaderboardFilters(
     }));
   }, [data]);
 
-  return { facets, filters, handleFiltersChange, filteredRows, toolbarColumns };
+  return {
+    facets,
+    filters,
+    handleFiltersChange,
+    filteredRows,
+    toolbarColumns,
+    hasRouterModels,
+  };
 }
