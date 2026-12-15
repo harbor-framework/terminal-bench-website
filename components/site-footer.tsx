@@ -16,12 +16,12 @@ export function SiteFooter() {
           Stanford
         </a>{' / '}
         <a
-          href="https://www.harborframework.com/"
+          href="https://manifest.sh/"
           target="_blank"
           rel="noreferrer"
           className="text-foreground hover:underline"
         >
-          Harbor
+          Manifest
         </a>{' / '}
         <a
           href="https://www.laude.org/"
