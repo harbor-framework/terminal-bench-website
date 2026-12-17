@@ -22,6 +22,12 @@ const config = {
   async redirects() {
     return [
       {
+        source: '/calendar',
+        destination:
+          'https://calendar.google.com/calendar/u/0?cid=Y2RiODhhMjg3NTZjOWZjMjYzMTU0ZjMwMWUzYjE1MGNlMTE5ZWUzYTAxMGE0MWI2ZDQ3ZDA1MTJkM2NmNDJiNEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t',
+        permanent: false,
+      },
+      {
         source: '/blog',
         destination: '/news',
         permanent: true,
